@@ -1,16 +1,13 @@
--- // Breno Key Hub - Car Dealership Tycoon
--- // Página 1: Race Farm | Página 2: Auto Farm (sobe e acelera)
+-- // Breno Key Hub - VERSÃO CORRIGIDA (Auto Farm estável)
 
 getgenv().BrenoKey = {
-    -- Race
     AutoRace = false,
     MaxLaps = true,
     SelectedRace = "Race",
 
-    -- Auto Farm
     AutoFarm = false,
-    FarmHeight = 800,          -- altura que o carro sobe
-    BoostPower = 180,          -- força da aceleração
+    FarmHeight = 700,
+    BoostSpeed = 220,
 
     AntiAFK = true
 }
@@ -30,7 +27,7 @@ LocalPlayer.Idled:Connect(function()
 end)
 
 -- ========================
--- FUNÇÕES GERAIS
+-- FUNÇÕES
 -- ========================
 local function getPlayerCar()
     local cars = workspace:FindFirstChild("Cars")
@@ -43,22 +40,28 @@ local function getPlayerCar()
     return nil
 end
 
-local function tpCar(position)
+local function getMainPart(car)
+    if not car then return nil end
+    if car.PrimaryPart then return car.PrimaryPart end
+    for _, v in pairs(car:GetDescendants()) do
+        if v:IsA("VehicleSeat") then
+            return v.Parent
+        end
+    end
+    return car:FindFirstChildWhichIsA("BasePart")
+end
+
+local function tpCar(pos)
     local car = getPlayerCar()
     if not car then return end
-    for _, part in pairs(car:GetDescendants()) do
-        if part:IsA("BasePart") then
-            TweenService:Create(
-                part,
-                TweenInfo.new(0.35, Enum.EasingStyle.Linear),
-                {CFrame = CFrame.new(position)}
-            ):Play()
-        end
+    local main = getMainPart(car)
+    if main then
+        main.CFrame = CFrame.new(pos)
     end
 end
 
 -- ========================
--- RACE FARM
+-- RACE FARM (mantido)
 -- ========================
 local function voteMaxLaps()
     pcall(function()
@@ -68,9 +71,9 @@ local function voteMaxLaps()
             and workspace.Races.Race.Script:FindFirstChild("Vote")
         if vote then
             vote:FireServer("10", "Vote")
-            task.wait(0.08)
+            task.wait(0.07)
             vote:FireServer("5", "Vote")
-            task.wait(0.08)
+            task.wait(0.07)
             vote:FireServer("6", "Vote")
         end
     end)
@@ -117,64 +120,69 @@ task.spawn(function()
             pcall(function()
                 if getPlayerCar() then
                     startRaceLobby()
-                    task.wait(0.9)
+                    task.wait(0.85)
                     if getgenv().BrenoKey.MaxLaps then voteMaxLaps() end
                     doRace()
                 end
             end)
         end
-        task.wait(0.55)
+        task.wait(0.5)
     end
 end)
 
 -- ========================
--- AUTO FARM (sobe + acelera)
+-- AUTO FARM CORRIGIDO
 -- ========================
-local farmConnection = nil
+local farmConn = nil
+local lastTp = 0
 
 local function startAutoFarm()
-    if farmConnection then return end
+    if farmConn then return end
 
-    farmConnection = RunService.Heartbeat:Connect(function()
+    farmConn = RunService.Heartbeat:Connect(function()
         if not getgenv().BrenoKey.AutoFarm then return end
 
         local car = getPlayerCar()
         if not car then return end
 
-        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        local main = getMainPart(car)
+        if not main then return end
+
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
 
-        -- Sobe o carro
-        local targetY = getgenv().BrenoKey.FarmHeight
-        if hrp.Position.Y < targetY - 20 then
-            for _, part in pairs(car:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.CFrame = CFrame.new(hrp.Position.X, targetY, hrp.Position.Z)
-                end
+        -- Sobe só de vez em quando (evita bug)
+        if tick() - lastTp > 1.2 then
+            lastTp = tick()
+            local pos = main.Position
+            main.CFrame = CFrame.new(pos.X, getgenv().BrenoKey.FarmHeight, pos.Z)
+        end
+
+        -- Acelera de forma mais limpa
+        for _, part in pairs(car:GetDescendants()) do
+            if part:IsA("VehicleSeat") then
+                part.Throttle = 1
+                part.Steer = 0
             end
         end
 
-        -- Acelera o carro (força para frente)
-        for _, part in pairs(car:GetDescendants()) do
-            if part:IsA("VehicleSeat") or part:IsA("Seat") then
-                part.Throttle = 1
-            end
-            if part:IsA("BasePart") and part.Name ~= "Owner" then
-                -- aplica velocidade constante
-                part.AssemblyLinearVelocity = Vector3.new(0, 0, -getgenv().BrenoKey.BoostPower)
-            end
-        end
+        -- Aplica velocidade só no main part
+        main.AssemblyLinearVelocity = Vector3.new(
+            main.AssemblyLinearVelocity.X * 0.1,
+            0,
+            -getgenv().BrenoKey.BoostSpeed
+        )
     end)
 end
 
 local function stopAutoFarm()
-    if farmConnection then
-        farmConnection:Disconnect()
-        farmConnection = nil
+    if farmConn then
+        farmConn:Disconnect()
+        farmConn = nil
     end
 end
 
--- Monitora o toggle do Auto Farm
 task.spawn(function()
     while true do
         if getgenv().BrenoKey.AutoFarm then
@@ -182,12 +190,12 @@ task.spawn(function()
         else
             stopAutoFarm()
         end
-        task.wait(0.3)
+        task.wait(0.4)
     end
 end)
 
 -- ========================
--- GUI - BRENO KEY
+-- GUI
 -- ========================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "BrenoKeyHub"
@@ -209,7 +217,6 @@ local Stroke = Instance.new("UIStroke", Main)
 Stroke.Color = Color3.fromRGB(0, 170, 255)
 Stroke.Thickness = 1.6
 
--- Título
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, 0, 0, 40)
 Title.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
@@ -220,7 +227,6 @@ Title.TextSize = 22
 Title.Parent = Main
 Instance.new("UICorner", Title).CornerRadius = UDim.new(0, 12)
 
--- Fechar
 local Close = Instance.new("TextButton")
 Close.Size = UDim2.new(0, 32, 0, 32)
 Close.Position = UDim2.new(1, -38, 0, 4)
@@ -231,7 +237,10 @@ Close.Font = Enum.Font.GothamBold
 Close.TextSize = 16
 Close.Parent = Main
 Instance.new("UICorner", Close).CornerRadius = UDim.new(0, 8)
-Close.MouseButton1Click:Connect(function() ScreenGui:Destroy() end)
+Close.MouseButton1Click:Connect(function()
+    stopAutoFarm()
+    ScreenGui:Destroy()
+end)
 
 -- Abas
 local TabRace = Instance.new("TextButton")
@@ -256,7 +265,6 @@ TabFarm.TextSize = 14
 TabFarm.Parent = Main
 Instance.new("UICorner", TabFarm).CornerRadius = UDim.new(0, 8)
 
--- Páginas
 local PageRace = Instance.new("Frame")
 PageRace.Size = UDim2.new(1, -16, 1, -95)
 PageRace.Position = UDim2.new(0, 8, 0, 88)
@@ -270,13 +278,11 @@ PageFarm.BackgroundTransparency = 1
 PageFarm.Visible = false
 PageFarm.Parent = Main
 
--- Função criar toggle
 local function createToggle(parent, name, y, default, callback)
     local frame = Instance.new("Frame")
     frame.Size = UDim2.new(1, 0, 0, 36)
     frame.Position = UDim2.new(0, 0, 0, y)
     frame.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
-    frame.BorderSizePixel = 0
     frame.Parent = parent
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
 
@@ -311,7 +317,7 @@ local function createToggle(parent, name, y, default, callback)
     end)
 end
 
--- ===== PÁGINA RACE =====
+-- Página Race
 createToggle(PageRace, "Farmar Corrida", 0, false, function(v) getgenv().BrenoKey.AutoRace = v end)
 createToggle(PageRace, "Máximo de Voltas", 44, true, function(v) getgenv().BrenoKey.MaxLaps = v end)
 createToggle(PageRace, "Anti-AFK", 88, true, function(v) getgenv().BrenoKey.AntiAFK = v end)
@@ -326,15 +332,6 @@ RaceLabel.Font = Enum.Font.GothamBold
 RaceLabel.TextSize = 14
 RaceLabel.TextXAlignment = Enum.TextXAlignment.Left
 RaceLabel.Parent = PageRace
-
-local races = {
-    {Name = "Circuit", Value = "Race"},
-    {Name = "Oval", Value = "Oval"},
-    {Name = "Rally", Value = "Rally"},
-    {Name = "Highway", Value = "Highway"},
-    {Name = "Mountain", Value = "Mountain"},
-    {Name = "Street", Value = "Street"}
-}
 
 local selectedButton = nil
 local function createRaceButton(text, value, x, y)
@@ -374,16 +371,16 @@ createRaceButton("Highway", "Highway", 0, 202)
 createRaceButton("Mountain", "Mountain", 98, 202)
 createRaceButton("Street", "Street", 196, 202)
 
--- ===== PÁGINA AUTO FARM =====
+-- Página Auto Farm
 createToggle(PageFarm, "Ativar Auto Farm", 0, false, function(v)
     getgenv().BrenoKey.AutoFarm = v
 end)
 
 local Info = Instance.new("TextLabel")
-Info.Size = UDim2.new(1, 0, 0, 60)
+Info.Size = UDim2.new(1, 0, 0, 70)
 Info.Position = UDim2.new(0, 0, 0, 50)
 Info.BackgroundTransparency = 1
-Info.Text = "Como usar:\n1. Entre em um carro\n2. Ative o Auto Farm\n3. O carro sobe e acelera sozinho"
+Info.Text = "Como usar:\n1. Entre em um carro\n2. Ative o Auto Farm\n3. O carro sobe e acelera sozinho\n(Versão corrigida)"
 Info.TextColor3 = Color3.fromRGB(180, 180, 180)
 Info.Font = Enum.Font.Gotham
 Info.TextSize = 13
@@ -391,11 +388,10 @@ Info.TextXAlignment = Enum.TextXAlignment.Left
 Info.TextYAlignment = Enum.TextYAlignment.Top
 Info.Parent = PageFarm
 
-createToggle(PageFarm, "Anti-AFK", 130, true, function(v)
+createToggle(PageFarm, "Anti-AFK", 140, true, function(v)
     getgenv().BrenoKey.AntiAFK = v
 end)
 
--- Status
 local Status = Instance.new("TextLabel")
 Status.Size = UDim2.new(1, -16, 0, 22)
 Status.Position = UDim2.new(0, 8, 1, -28)
@@ -406,7 +402,6 @@ Status.Font = Enum.Font.Gotham
 Status.TextSize = 13
 Status.Parent = Main
 
--- Troca de abas
 TabRace.MouseButton1Click:Connect(function()
     PageRace.Visible = true
     PageFarm.Visible = false
@@ -425,14 +420,13 @@ TabFarm.MouseButton1Click:Connect(function()
     TabRace.TextColor3 = Color3.fromRGB(200, 200, 200)
 end)
 
--- Atualiza status
 task.spawn(function()
     while ScreenGui.Parent do
         if getgenv().BrenoKey.AutoRace then
             Status.Text = "Status: Race Farm → " .. getgenv().BrenoKey.SelectedRace
             Status.TextColor3 = Color3.fromRGB(0, 200, 255)
         elseif getgenv().BrenoKey.AutoFarm then
-            Status.Text = "Status: Auto Farm ativo (acelerando)"
+            Status.Text = "Status: Auto Farm ativo"
             Status.TextColor3 = Color3.fromRGB(0, 255, 150)
         else
             Status.Text = "Status: Pronto"
@@ -442,4 +436,4 @@ task.spawn(function()
     end
 end)
 
-print("✅ Breno Key Hub carregado com 2 páginas!")
+print("✅ Breno Key Hub - Auto Farm corrigido!")
